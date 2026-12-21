@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CacheSweep</string>
+    <string name="accessibility_service_label">CacheSweep Auto-Cleaner</string>
+    <string name="accessibility_service_description">CacheSweep uses Accessibility solely when you tap \"Clean All Cache\" or clean a single app. It navigates each selected app\'s System Settings Storage page and taps only \"Clear cache\". It never taps \"Clear data\", \"Clear storage\", or \"Uninstall\", and it does not collect or read personal screen content.</string>
+    <string name="notification_channel_name">Cache Cleaning Progress</string>
+    <string name="notification_channel_description">Shows real-time progress and a Stop button while CacheSweep clears app caches.</string>
+    <string name="notification_stop_action">Stop</string>
+</resources>
