@@ -1,10 +1,19 @@
-# CacheSweep — Single-Click Android Cache Cleaner
+# CacheSweep v1.1.0 — Single-Click Android Cache Cleaner
 
-**CacheSweep** is a lightweight, 100% offline native Android app (Kotlin + Jetpack Compose + Material 3) that scans real per-app cache sizes and cleans them all with a single click—**no root, no PC, and no ads**.
+**CacheSweep** is a lightweight, 100% offline native Android app (Kotlin + Jetpack Compose + Material 3) that scans real per-app cache sizes and cleans them with a single click—**no root, no PC, and no ads**.
+
+## What's New in v1.1.0: True Silent Instant Cleaning (Shizuku)
+
+CacheSweep now supports **two cleaning engines** (switchable in **Settings**):
+1. **Shizuku Instant Mode (Recommended)** — Uses Android's built-in `pm trim-caches` command through [Shizuku](https://shizuku.rikka.app/download/) (via Wireless Debugging on Android 11+, no root or PC needed). Clears **all apps' caches silently in 1–3 seconds** with **zero Settings screens flashing**, **no Accessibility Service**, and **no Android 13+ Restricted Settings warning**.
+   - *Note:* Because `pm trim-caches` is a system-wide command, it trims all apps at once (it does not skip per-app whitelisted apps).
+2. **Accessibility Auto-Clean (Fallback)** — Works directly on the phone without Shizuku by opening each app's Storage settings and tapping only **Clear cache**. Respects per-app whitelist and minimum cache threshold.
+
+> **Updating from v1.0.0:** `versionCode` is bumped to `2` (`versionName = 1.1.0`) with the exact same `applicationId` (`com.cachesweep.cleaner`), so installing the new APK updates straight over v1.0.0 without uninstalling or losing your saved settings.
 
 ---
 
-## Why Accessibility Service?
+## Why Does Android Require Shizuku or Accessibility?
 
 Modern Android (Android 8–16+) blocks ordinary third-party apps from silently deleting other apps' internal cache directories (`DELETE_CACHE_FILES` and `CLEAR_APP_CACHE` are system-only permissions).
 

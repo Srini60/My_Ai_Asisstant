@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Storage
@@ -21,6 +22,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,16 +31,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.cachesweep.cleaner.model.PermissionStatus
+import com.cachesweep.cleaner.model.ShizukuStatus
 
 @Composable
 fun SetupChecklistCard(
     permissions: PermissionStatus,
     onGrantUsageAccess: () -> Unit,
+    onShizukuAction: () -> Unit,
     onEnableAccessibility: () -> Unit,
     onOpenRestrictedGuide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (permissions.isReadyForOneTapClean) return
+    if (permissions.isReadyForOneTapClean && permissions.isShizukuReady) return
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -55,35 +59,61 @@ fun SetupChecklistCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "One-time setup",
+                text = if (permissions.isReadyForOneTapClean) {
+                    "Upgrade to true instant 1-tap"
+                } else {
+                    "One-time setup"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                text = "Modern Android requires these two permissions so CacheSweep can read real cache sizes and tap \"Clear cache\" for you.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
-            SetupStepRow(
-                icon = Icons.Rounded.Storage,
-                title = "1. Usage Access",
-                subtitle = "Reads exact per-app cache sizes",
-                isGranted = permissions.hasUsageAccess,
-                actionLabel = "Grant",
-                onAction = onGrantUsageAccess,
-            )
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val shizukuActionLabel = when (permissions.shizukuStatus) {
+                        ShizukuStatus.NOT_INSTALLED -> "Get"
+                        ShizukuStatus.STOPPED -> "Start"
+                        ShizukuStatus.NEEDS_PERMISSION -> "Allow"
+                        ShizukuStatus.READY -> "Ready"
+                    }
+                    SetupStepRow(
+                        icon = Icons.Rounded.Bolt,
+                        title = "Instant Mode: Shizuku (Recommended)",
+                        subtitle = "Clears ALL caches silently in 1–3s · No Restricted Settings or flashing screens",
+                        isGranted = permissions.isShizukuReady,
+                        actionLabel = shizukuActionLabel,
+                        onAction = onShizukuAction,
+                    )
+                }
+            }
 
-            SetupStepRow(
-                icon = Icons.Rounded.AccessibilityNew,
-                title = "2. Auto-Clean Service",
-                subtitle = "Taps only \"Clear cache\" automatically",
-                isGranted = permissions.hasAccessibilityEnabled,
-                actionLabel = "Enable",
-                onAction = onEnableAccessibility,
-            )
+            if (!permissions.hasUsageAccess) {
+                SetupStepRow(
+                    icon = Icons.Rounded.Storage,
+                    title = "Usage Access",
+                    subtitle = "Reads exact per-app cache sizes",
+                    isGranted = permissions.hasUsageAccess,
+                    actionLabel = "Grant",
+                    onAction = onGrantUsageAccess,
+                )
+            }
 
-            if (!permissions.hasAccessibilityEnabled) {
+            if (!permissions.isShizukuReady && !permissions.hasAccessibilityEnabled) {
+                SetupStepRow(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = "Fallback: Accessibility Auto-Clean",
+                    subtitle = "Taps Clear cache one app at a time (no Shizuku needed)",
+                    isGranted = permissions.hasAccessibilityEnabled,
+                    actionLabel = "Enable",
+                    onAction = onEnableAccessibility,
+                )
+
                 TextButton(
                     onClick = onOpenRestrictedGuide,
                     modifier = Modifier.align(Alignment.Start),
@@ -95,7 +125,7 @@ fun SetupChecklistCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Button greyed out? Allow restricted settings",
+                        text = "Accessibility greyed out? Allow restricted settings",
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }

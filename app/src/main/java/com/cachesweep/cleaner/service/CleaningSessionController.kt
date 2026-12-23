@@ -14,6 +14,7 @@ import com.cachesweep.cleaner.model.CleaningSessionState
 import com.cachesweep.cleaner.model.CleaningSpeed
 import com.cachesweep.cleaner.model.OemType
 import com.cachesweep.cleaner.model.SessionPhase
+import com.cachesweep.cleaner.shizuku.ShizukuCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -246,6 +247,97 @@ class CleaningSessionController(
     fun dismissSummary() {
         if (!_state.value.isActive) {
             _state.value = CleaningSessionState()
+        }
+    }
+
+    /**
+     * Silent single-click cache trimming using Shizuku (`pm trim-caches`).
+     * Never opens Settings screens and never requires Accessibility or Restricted Settings.
+     */
+    fun startShizukuClean(
+        shizukuManager: ShizukuCacheManager,
+        beforeApps: List<AppCacheInfo>,
+        beforeFreeBytes: Long,
+        includeSystemApps: Boolean,
+    ) {
+        if (_state.value.isActive) return
+
+        val beforeByPkg = beforeApps.associateBy { it.packageName }
+        val beforeTotalCache = beforeApps.sumOf { it.cacheBytes }
+
+        _state.value = CleaningSessionState(
+            phase = SessionPhase.RUNNING,
+            totalCount = 1,
+            currentIndex = 0,
+            currentAppName = "All apps (silent Shizuku mode)",
+            estimatedTargetBytes = beforeTotalCache,
+            startedAtMillis = System.currentTimeMillis(),
+            isSilentShizukuRun = true,
+        )
+
+        scope.launch {
+            val ownFreed = cacheRepository.clearOwnCache()
+            val trimResult = shizukuManager.trimAllCaches()
+
+            if (trimResult.isFailure) {
+                val message = trimResult.exceptionOrNull()?.message
+                    ?: "Could not trim caches through Shizuku."
+                _state.value = _state.value.copy(
+                    phase = SessionPhase.CANCELLED,
+                    failedCount = 1,
+                    reclaimedBytes = ownFreed,
+                    finishedAtMillis = System.currentTimeMillis(),
+                    errorMessage = message,
+                )
+                return@launch
+            }
+
+            // Allow StorageStatsManager a brief window to reflect newly trimmed caches.
+            delay(900L)
+            val afterSnapshot = cacheRepository.scanAllApps(includeSystemApps = includeSystemApps)
+            val afterTotalCache = afterSnapshot.apps.sumOf { it.cacheBytes }
+
+            val logs = ArrayList<AppCleanLogEntry>()
+            var cleanedCount = 0
+            for (afterApp in afterSnapshot.apps) {
+                val beforeBytes = beforeByPkg[afterApp.packageName]?.cacheBytes ?: 0L
+                val diff = (beforeBytes - afterApp.cacheBytes).coerceAtLeast(0L)
+                if (diff > 0L) {
+                    cleanedCount++
+                    logs.add(
+                        AppCleanLogEntry(
+                            packageName = afterApp.packageName,
+                            appName = afterApp.appName,
+                            beforeBytes = beforeBytes,
+                            reclaimedBytes = diff,
+                            outcome = AppCleanOutcome.CLEANED,
+                        ),
+                    )
+                }
+            }
+            logs.sortByDescending { it.reclaimedBytes }
+
+            val cacheDelta = (beforeTotalCache - afterTotalCache).coerceAtLeast(0L)
+            val freeDelta = (afterSnapshot.storage.freeBytes - beforeFreeBytes).coerceAtLeast(0L)
+            val totalReclaimed = maxOf(cacheDelta, freeDelta, ownFreed)
+
+            val finished = _state.value.copy(
+                phase = SessionPhase.COMPLETED,
+                currentIndex = 1,
+                cleanedCount = cleanedCount.coerceAtLeast(if (totalReclaimed > 0L) 1 else 0),
+                reclaimedBytes = totalReclaimed,
+                finishedAtMillis = System.currentTimeMillis(),
+                results = logs,
+                isSilentShizukuRun = true,
+            )
+            _state.value = finished
+            CleaningNotificationHelper.showCompleted(
+                context = context,
+                freedBytes = totalReclaimed,
+                cleanedCount = finished.cleanedCount,
+                cancelled = false,
+            )
+            onSessionPersisted?.invoke(totalReclaimed)
         }
     }
 

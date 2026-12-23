@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
@@ -49,8 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cachesweep.cleaner.model.CleanEngineMode
 import com.cachesweep.cleaner.model.CleaningSpeed
 import com.cachesweep.cleaner.model.OemType
+import com.cachesweep.cleaner.model.ShizukuStatus
 import com.cachesweep.cleaner.ui.MainUiState
 
 private val THRESHOLD_OPTIONS: List<Pair<String, Long>> = listOf(
@@ -65,6 +68,8 @@ private val THRESHOLD_OPTIONS: List<Pair<String, Long>> = listOf(
 @Composable
 fun SettingsScreen(
     state: MainUiState,
+    onEngineModeChange: (CleanEngineMode) -> Unit,
+    onShizukuAction: () -> Unit,
     onOemOverrideChange: (OemType) -> Unit,
     onIncludeSystemAppsChange: (Boolean) -> Unit,
     onThresholdChange: (Long) -> Unit,
@@ -89,10 +94,71 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = "OEM compatibility, cleaning thresholds, and privacy controls.",
+                text = "Cleaning engine, OEM compatibility, thresholds, and privacy.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // Cleaning Engine & Shizuku Instant Mode card
+        item {
+            SettingsCard(title = "Cleaning engine (Instant vs Auto)") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CleanEngineMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.preferences.cleanEngineMode == mode,
+                            onClick = { onEngineModeChange(mode) },
+                            label = { Text(mode.displayName) },
+                        )
+                    }
+                }
+                Text(
+                    text = state.preferences.cleanEngineMode.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                HorizontalDivider()
+
+                val shizukuActionLabel = when (state.permissions.shizukuStatus) {
+                    ShizukuStatus.NOT_INSTALLED -> "Get"
+                    ShizukuStatus.STOPPED -> "Open"
+                    ShizukuStatus.NEEDS_PERMISSION -> "Allow"
+                    ShizukuStatus.READY -> "Ready"
+                }
+                PermissionRow(
+                    icon = Icons.Rounded.Bolt,
+                    title = "Shizuku Instant Mode",
+                    status = state.permissions.shizukuStatus.label,
+                    isGood = state.permissions.isShizukuReady,
+                    actionLabel = shizukuActionLabel,
+                    onAction = onShizukuAction,
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "How to enable Shizuku (Android 11+, no PC or root):",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "1. Install Shizuku from Play Store or shizuku.rikka.app.\n2. Open Shizuku → Start via Wireless debugging (one-time pairing).\n3. Come back here and tap Allow — CacheSweep now trims ALL caches silently in one tap.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                        )
+                    }
+                }
+            }
         }
 
         // OEM Profile card

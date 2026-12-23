@@ -103,6 +103,7 @@ fun CacheSweepRoot(viewModel: MainViewModel) {
                     onCleanSingleApp = viewModel::onCleanSingleApp,
                     onOpenAppDetails = viewModel::openAppDetails,
                     onGrantUsageAccess = viewModel::openUsageAccessSettings,
+                    onShizukuAction = viewModel::onShizukuActionClicked,
                     onEnableAccessibility = viewModel::showAccessibilityDisclosure,
                     onOpenRestrictedGuide = viewModel::showRestrictedSettingsGuide,
                     loadIcon = viewModel::loadAppIcon,
@@ -122,6 +123,8 @@ fun CacheSweepRoot(viewModel: MainViewModel) {
 
                 AppNavTab.SETTINGS -> SettingsScreen(
                     state = state,
+                    onEngineModeChange = viewModel::setCleanEngineMode,
+                    onShizukuAction = viewModel::onShizukuActionClicked,
                     onOemOverrideChange = viewModel::setOemOverride,
                     onIncludeSystemAppsChange = viewModel::setIncludeSystemApps,
                     onThresholdChange = viewModel::setMinCacheThreshold,

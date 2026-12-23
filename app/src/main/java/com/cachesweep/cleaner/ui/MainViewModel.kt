@@ -10,11 +10,13 @@ import com.cachesweep.cleaner.model.AppCacheInfo
 import com.cachesweep.cleaner.model.AppFilterMode
 import com.cachesweep.cleaner.model.AppNavTab
 import com.cachesweep.cleaner.model.AppSortMode
+import com.cachesweep.cleaner.model.CleanEngineMode
 import com.cachesweep.cleaner.model.CleaningSessionState
 import com.cachesweep.cleaner.model.CleaningSpeed
 import com.cachesweep.cleaner.model.DeviceStorageInfo
 import com.cachesweep.cleaner.model.OemType
 import com.cachesweep.cleaner.model.PermissionStatus
+import com.cachesweep.cleaner.model.ShizukuStatus
 import com.cachesweep.cleaner.model.UserPreferences
 import com.cachesweep.cleaner.service.CleaningSessionController
 import com.cachesweep.cleaner.service.OemProfiles
@@ -48,6 +50,13 @@ data class MainUiState(
 ) {
     val effectiveOem: OemType
         get() = OemProfiles.resolveOem(preferences.oemOverride)
+
+    val willUseShizukuForCleanAll: Boolean
+        get() = when (preferences.cleanEngineMode) {
+            CleanEngineMode.AUTO_PREFER_SHIZUKU -> permissions.isShizukuReady
+            CleanEngineMode.SHIZUKU_ONLY -> true
+            CleanEngineMode.ACCESSIBILITY_ONLY -> false
+        }
 
     val cleanableTargets: List<AppCacheInfo>
         get() = CleaningSessionController.buildCleanQueue(
@@ -118,9 +127,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cacheRepository = app.cacheRepository
     private val preferencesRepository = app.preferencesRepository
     private val sessionController = app.sessionController
+    private val shizukuManager = app.shizukuManager
 
     private val localState = MutableStateFlow(
-        LocalScreenState(permissions = PermissionHelper.getStatus(application)),
+        LocalScreenState(permissions = currentPermissionStatus()),
     )
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -130,14 +140,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         localState,
         preferencesRepository.preferences,
         sessionController.state,
-    ) { local, prefs, session ->
+        shizukuManager.status,
+    ) { local, prefs, session, shizukuStatus ->
         MainUiState(
             selectedTab = local.selectedTab,
             isScanning = local.isScanning,
             hasScannedOnce = local.hasScannedOnce,
             apps = local.apps,
             storage = local.storage,
-            permissions = local.permissions,
+            permissions = local.permissions.copy(shizukuStatus = shizukuStatus),
             preferences = prefs,
             session = session,
             searchQuery = local.searchQuery,
@@ -151,7 +162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MainUiState(permissions = PermissionHelper.getStatus(application)),
+        initialValue = MainUiState(permissions = currentPermissionStatus()),
     )
 
     init {
@@ -179,9 +190,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         localState.update { it.copy(filterMode = mode) }
     }
 
+    private fun currentPermissionStatus(): PermissionStatus =
+        PermissionHelper.getStatus(app).copy(shizukuStatus = shizukuManager.refreshStatus())
+
     fun refreshPermissionsAndMaybeScan() {
         val prevUsage = localState.value.permissions.hasUsageAccess
-        val current = PermissionHelper.getStatus(app)
+        val current = currentPermissionStatus()
         localState.update { it.copy(permissions = current) }
         if (!prevUsage && current.hasUsageAccess) {
             scanCaches()
@@ -196,7 +210,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun scanCaches() {
         if (localState.value.isScanning) return
         viewModelScope.launch {
-            val perms = PermissionHelper.getStatus(app)
+            val perms = currentPermissionStatus()
             localState.update { it.copy(isScanning = true, permissions = perms) }
             val includeSystem = preferencesRepository.preferences.first().includeSystemApps
             val snapshot = cacheRepository.scanAllApps(includeSystemApps = includeSystem)
@@ -213,8 +227,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onCleanAllClicked() {
-        val currentPerms = PermissionHelper.getStatus(app)
+        val currentPerms = currentPermissionStatus()
         localState.update { it.copy(permissions = currentPerms) }
+        val prefs = uiState.value.preferences
+
+        val shouldUseShizuku = when (prefs.cleanEngineMode) {
+            CleanEngineMode.AUTO_PREFER_SHIZUKU -> currentPerms.isShizukuReady
+            CleanEngineMode.SHIZUKU_ONLY -> true
+            CleanEngineMode.ACCESSIBILITY_ONLY -> false
+        }
+
+        if (shouldUseShizuku) {
+            if (!currentPerms.isShizukuReady) {
+                onShizukuActionClicked()
+                return
+            }
+            val currentState = uiState.value
+            if (currentState.apps.isEmpty()) {
+                _events.tryEmit("Scan your apps first.")
+                return
+            }
+            sessionController.startShizukuClean(
+                shizukuManager = shizukuManager,
+                beforeApps = currentState.apps,
+                beforeFreeBytes = currentState.storage.freeBytes,
+                includeSystemApps = prefs.includeSystemApps,
+            )
+            return
+        }
 
         if (!currentPerms.hasUsageAccess) {
             _events.tryEmit("Grant Usage Access first so CacheSweep can detect app caches.")
@@ -234,12 +274,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val prefs = uiState.value.preferences
         sessionController.startSession(
             targets = targets,
             oemOverride = prefs.oemOverride,
             speed = prefs.cleaningSpeed,
         )
+    }
+
+    fun onShizukuActionClicked() {
+        when (shizukuManager.refreshStatus()) {
+            ShizukuStatus.NOT_INSTALLED, ShizukuStatus.STOPPED -> {
+                _events.tryEmit("Open Shizuku and start it via Wireless debugging.")
+                shizukuManager.openShizukuOrDownload()
+            }
+            ShizukuStatus.NEEDS_PERMISSION -> {
+                val requested = shizukuManager.requestPermission()
+                if (!requested) {
+                    _events.tryEmit("Could not request Shizuku permission. Check if Shizuku is running.")
+                }
+            }
+            ShizukuStatus.READY -> {
+                _events.tryEmit("Shizuku Instant 1-tap mode is ready!")
+            }
+        }
+    }
+
+    fun setCleanEngineMode(mode: CleanEngineMode) {
+        viewModelScope.launch {
+            preferencesRepository.setCleanEngineMode(mode)
+        }
     }
 
     fun onCleanSingleApp(target: AppCacheInfo) {

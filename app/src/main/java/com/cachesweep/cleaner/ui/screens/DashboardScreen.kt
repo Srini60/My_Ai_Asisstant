@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -54,6 +55,7 @@ fun DashboardScreen(
     onCleanSingleApp: (AppCacheInfo) -> Unit,
     onOpenAppDetails: (String) -> Unit,
     onGrantUsageAccess: () -> Unit,
+    onShizukuAction: () -> Unit,
     onEnableAccessibility: () -> Unit,
     onOpenRestrictedGuide: () -> Unit,
     loadIcon: (String) -> android.graphics.drawable.Drawable?,
@@ -82,16 +84,23 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Shield,
+                            imageVector = if (state.willUseShizukuForCleanAll && state.permissions.isShizukuReady) {
+                                Icons.Rounded.Bolt
+                            } else {
+                                Icons.Rounded.Shield
+                            },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = if (state.permissions.isReadyForOneTapClean) {
-                                "Ready · Cache only · ${state.effectiveOem.displayName}"
-                            } else {
-                                "Setup needed for 1-tap auto-clean"
+                            text = when {
+                                state.willUseShizukuForCleanAll && state.permissions.isShizukuReady ->
+                                    "Instant 1-tap · Shizuku active (silent)"
+                                state.permissions.isReadyForOneTapClean ->
+                                    "Auto-Clean ready · ${state.effectiveOem.displayName}"
+                                else ->
+                                    "Setup needed for 1-tap clean"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -136,7 +145,16 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     val ctaEnabled = !state.isScanning && !state.session.isActive
+                    val useShizukuReady = state.willUseShizukuForCleanAll && state.permissions.isShizukuReady
+                    val needsShizukuSetup = state.preferences.cleanEngineMode == com.cachesweep.cleaner.model.CleanEngineMode.SHIZUKU_ONLY &&
+                        !state.permissions.isShizukuReady
                     val ctaLabel = when {
+                        useShizukuReady && state.permissions.hasUsageAccess && state.totalRawCacheBytes > 0L ->
+                            "Clean All Instantly (${FormatUtils.formatBytes(state.totalRawCacheBytes)})"
+                        useShizukuReady ->
+                            "Clean All Cache Instantly"
+                        needsShizukuSetup ->
+                            "Set Up Shizuku Mode"
                         !state.permissions.hasUsageAccess -> "Grant Usage Access"
                         !state.permissions.hasAccessibilityEnabled -> "Setup 1-Tap Clean"
                         state.cleanableTargets.isEmpty() -> "Cache is Clean"
@@ -144,7 +162,7 @@ fun DashboardScreen(
                     }
 
                     Button(
-                        onClick = if (state.cleanableTargets.isEmpty() && state.permissions.isReadyForOneTapClean) {
+                        onClick = if (!useShizukuReady && state.cleanableTargets.isEmpty() && state.permissions.isReadyForOneTapClean) {
                             onRescan
                         } else {
                             onCleanAll
@@ -161,7 +179,7 @@ fun DashboardScreen(
                             .height(56.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CleaningServices,
+                            imageVector = if (useShizukuReady) Icons.Rounded.Bolt else Icons.Rounded.CleaningServices,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                         )
@@ -174,7 +192,14 @@ fun DashboardScreen(
                         )
                     }
 
-                    if (state.preferences.minCacheThresholdBytes > 0L && state.permissions.hasUsageAccess) {
+                    if (useShizukuReady) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Silent single-click trim via Shizuku · Trims all apps (no Settings flashing)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (state.preferences.minCacheThresholdBytes > 0L && state.permissions.hasUsageAccess) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "Skipping apps below ${FormatUtils.formatBytes(state.preferences.minCacheThresholdBytes)} · ${state.preferences.whitelistedPackages.size} excluded",
@@ -186,12 +211,13 @@ fun DashboardScreen(
             }
         }
 
-        // One-time permission checklist
-        if (!state.permissions.isReadyForOneTapClean) {
+        // Setup / Shizuku upgrade checklist
+        if (!state.permissions.isReadyForOneTapClean || !state.permissions.isShizukuReady) {
             item {
                 SetupChecklistCard(
                     permissions = state.permissions,
                     onGrantUsageAccess = onGrantUsageAccess,
+                    onShizukuAction = onShizukuAction,
                     onEnableAccessibility = onEnableAccessibility,
                     onOpenRestrictedGuide = onOpenRestrictedGuide,
                 )

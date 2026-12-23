@@ -162,38 +162,52 @@ fun SessionStatusDialog(
             onDismissRequest = {},
             title = {
                 Text(
-                    if (session.phase == SessionPhase.PREPARING) "Preparing queue…" else "Cleaning caches…",
+                    when {
+                        session.isSilentShizukuRun -> "Trimming all caches…"
+                        session.phase == SessionPhase.PREPARING -> "Preparing queue…"
+                        else -> "Cleaning caches…"
+                    },
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LinearProgressIndicator(
-                        progress = { session.progressFraction },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = if (session.currentAppName.isNotBlank()) {
-                            "App ${(session.currentIndex + 1).coerceAtMost(session.totalCount)} of ${session.totalCount}: ${session.currentAppName}"
-                        } else {
-                            "Clearing app cache safely…"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = "Freed so far: ${FormatUtils.formatBytes(session.reclaimedBytes)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "You can tap Stop here or in the notification bar anytime.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (session.isSilentShizukuRun) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = "Running Android's built-in pm trim-caches silently via Shizuku. No Settings screens will open.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { session.progressFraction },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = if (session.currentAppName.isNotBlank()) {
+                                "App ${(session.currentIndex + 1).coerceAtMost(session.totalCount)} of ${session.totalCount}: ${session.currentAppName}"
+                            } else {
+                                "Clearing app cache safely…"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = "Freed so far: ${FormatUtils.formatBytes(session.reclaimedBytes)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "You can tap Stop here or in the notification bar anytime.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = onStop) {
-                    Text("Stop Cleaning")
+                if (!session.isSilentShizukuRun) {
+                    OutlinedButton(onClick = onStop) {
+                        Text("Stop Cleaning")
+                    }
                 }
             },
         )
@@ -201,21 +215,35 @@ fun SessionStatusDialog(
     }
 
     val wasCancelled = session.phase == SessionPhase.CANCELLED
+    val hasError = !session.errorMessage.isNullOrBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
-                imageVector = if (wasCancelled) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
+                imageVector = if (wasCancelled || hasError) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
                 contentDescription = null,
-                tint = if (wasCancelled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                tint = if (wasCancelled || hasError) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp),
             )
         },
         title = {
-            Text(if (wasCancelled) "Cleaning stopped" else "All done!")
+            Text(
+                when {
+                    hasError -> "Could not trim caches"
+                    wasCancelled -> "Cleaning stopped"
+                    else -> "All done!"
+                },
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hasError) {
+                    Text(
+                        text = session.errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(14.dp),

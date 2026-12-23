@@ -8,6 +8,15 @@
     public <init>();
 }
 
+# Keep Shizuku UserService and its AIDL binder interface intact
+-keep public class com.cachesweep.cleaner.shizuku.CacheTrimUserService {
+    public <init>();
+    public <init>(android.content.Context);
+}
+-keep interface com.cachesweep.cleaner.shizuku.ICacheTrimService { *; }
+-keep class com.cachesweep.cleaner.shizuku.ICacheTrimService$Stub { *; }
+-keep class rikka.shizuku.** { *; }
+
 # Preserve line numbers for readable crash reports
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.cachesweep.cleaner.model.CleanEngineMode
 import com.cachesweep.cleaner.model.CleaningSpeed
 import com.cachesweep.cleaner.model.OemType
 import com.cachesweep.cleaner.model.UserPreferences
@@ -30,6 +31,7 @@ class PreferencesRepository(private val context: Context) {
         val MIN_CACHE_THRESHOLD = longPreferencesKey("min_cache_threshold_bytes")
         val OEM_OVERRIDE = stringPreferencesKey("oem_override")
         val CLEANING_SPEED = stringPreferencesKey("cleaning_speed")
+        val CLEAN_ENGINE_MODE = stringPreferencesKey("clean_engine_mode")
         val LAST_CLEANED_AT = longPreferencesKey("last_cleaned_at_millis")
         val LAST_FREED_BYTES = longPreferencesKey("last_freed_bytes")
         val TOTAL_FREED_ALL_TIME = longPreferencesKey("total_freed_all_time_bytes")
@@ -46,6 +48,9 @@ class PreferencesRepository(private val context: Context) {
             val speed = runCatching {
                 CleaningSpeed.valueOf(prefs[Keys.CLEANING_SPEED] ?: CleaningSpeed.BALANCED.name)
             }.getOrDefault(CleaningSpeed.BALANCED)
+            val engine = runCatching {
+                CleanEngineMode.valueOf(prefs[Keys.CLEAN_ENGINE_MODE] ?: CleanEngineMode.AUTO_PREFER_SHIZUKU.name)
+            }.getOrDefault(CleanEngineMode.AUTO_PREFER_SHIZUKU)
 
             UserPreferences(
                 whitelistedPackages = prefs[Keys.WHITELISTED_PACKAGES] ?: emptySet(),
@@ -53,6 +58,7 @@ class PreferencesRepository(private val context: Context) {
                 minCacheThresholdBytes = prefs[Keys.MIN_CACHE_THRESHOLD] ?: (1024L * 1024L),
                 oemOverride = oem,
                 cleaningSpeed = speed,
+                cleanEngineMode = engine,
                 lastCleanedAtMillis = prefs[Keys.LAST_CLEANED_AT] ?: 0L,
                 lastFreedBytes = prefs[Keys.LAST_FREED_BYTES] ?: 0L,
                 totalFreedAllTimeBytes = prefs[Keys.TOTAL_FREED_ALL_TIME] ?: 0L,
@@ -90,6 +96,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCleaningSpeed(speed: CleaningSpeed) {
         context.cacheSweepDataStore.edit { prefs ->
             prefs[Keys.CLEANING_SPEED] = speed.name
+        }
+    }
+
+    suspend fun setCleanEngineMode(mode: CleanEngineMode) {
+        context.cacheSweepDataStore.edit { prefs ->
+            prefs[Keys.CLEAN_ENGINE_MODE] = mode.name
         }
     }
 

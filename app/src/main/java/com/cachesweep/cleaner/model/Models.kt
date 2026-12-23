@@ -1,5 +1,27 @@
 package com.cachesweep.cleaner.model
 
+enum class CleanEngineMode(val displayName: String, val description: String) {
+    AUTO_PREFER_SHIZUKU(
+        "Auto (Prefer Shizuku)",
+        "Uses silent instant 1-tap Shizuku whenever ready; falls back to Accessibility Auto-Clean",
+    ),
+    SHIZUKU_ONLY(
+        "Shizuku Instant only",
+        "Trims all app caches silently in 1–3 seconds (no Restricted Settings, ignores whitelist)",
+    ),
+    ACCESSIBILITY_ONLY(
+        "Accessibility Auto-Clean",
+        "Taps Clear cache per app in Settings (supports per-app whitelist, no Shizuku needed)",
+    ),
+}
+
+enum class ShizukuStatus(val label: String) {
+    NOT_INSTALLED("Not installed"),
+    STOPPED("Installed · Not running"),
+    NEEDS_PERMISSION("Running · Needs permission"),
+    READY("Ready · Instant 1-tap active"),
+}
+
 enum class OemType(val displayName: String, val navigationHint: String) {
     AUTO("Auto-detect", "Automatically selects the best rules for your phone"),
     PIXEL_AOSP("Pixel / Stock Android", "Settings → App info → Storage & cache → Clear cache"),
@@ -74,9 +96,13 @@ data class PermissionStatus(
     val hasAccessibilityEnabled: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
 ) {
+    val isShizukuReady: Boolean
+        get() = shizukuStatus == ShizukuStatus.READY
+
     val isReadyForOneTapClean: Boolean
-        get() = hasUsageAccess && hasAccessibilityEnabled
+        get() = hasUsageAccess && (isShizukuReady || hasAccessibilityEnabled)
 }
 
 data class UserPreferences(
@@ -85,6 +111,7 @@ data class UserPreferences(
     val minCacheThresholdBytes: Long = 1024L * 1024L, // 1 MB default
     val oemOverride: OemType = OemType.AUTO,
     val cleaningSpeed: CleaningSpeed = CleaningSpeed.BALANCED,
+    val cleanEngineMode: CleanEngineMode = CleanEngineMode.AUTO_PREFER_SHIZUKU,
     val lastCleanedAtMillis: Long = 0L,
     val lastFreedBytes: Long = 0L,
     val totalFreedAllTimeBytes: Long = 0L,
@@ -137,6 +164,8 @@ data class CleaningSessionState(
     val startedAtMillis: Long = 0L,
     val finishedAtMillis: Long = 0L,
     val results: List<AppCleanLogEntry> = emptyList(),
+    val isSilentShizukuRun: Boolean = false,
+    val errorMessage: String? = null,
 ) {
     val isActive: Boolean
         get() = phase == SessionPhase.PREPARING || phase == SessionPhase.RUNNING
